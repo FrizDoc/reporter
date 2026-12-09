@@ -1,0 +1,19 @@
+{
+  "name": "reporter",
+  "version": "1.0.0",
+  "description": "Shows details of the Linux server it runs on and logs each request in PostgreSQL",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "engines": {
+    "node": ">=18.15"
+  },
+  "dependencies": {
+    "@aws-sdk/rds-signer": "^3.1187.0",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.1",
+    "pg": "^8.13.1"
+  }
+}

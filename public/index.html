@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Server Reporter</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 2rem 1rem; }
+    main { max-width: 820px; margin: 0 auto; }
+    h1 { margin: 0 0 .25rem; }
+    p.sub { color: #94a3b8; margin-top: 0; }
+    form { display: flex; gap: .5rem; flex-wrap: wrap; margin: 1.5rem 0; }
+    input { flex: 1 1 200px; padding: .65rem .8rem; border-radius: 8px; border: 1px solid #334155; background: #1e293b; color: inherit; }
+    button { padding: .65rem 1.2rem; border: 0; border-radius: 8px; background: #22c55e; color: #052e16; font-weight: 600; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .error { color: #f87171; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 1rem; }
+    .card h3 { margin: 0 0 .5rem; font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: #94a3b8; }
+    .card div { margin: .2rem 0; }
+    .bar { height: 6px; background: #334155; border-radius: 3px; margin-top: .4rem; overflow: hidden; }
+    .bar span { display: block; height: 100%; background: #38bdf8; }
+    table { width: 100%; border-collapse: collapse; font-size: .9rem; margin-top: 1rem; }
+    th, td { text-align: left; padding: .4rem; border-bottom: 1px solid #334155; }
+    .muted { color: #94a3b8; font-size: .85rem; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Server Reporter</h1>
+  <p class="sub">Enter your details to see information about the Linux server this app runs on.</p>
+
+  <form id="form">
+    <input id="name" placeholder="Your name" required maxlength="100" />
+    <input id="email" type="email" placeholder="you@example.com" required maxlength="255" />
+    <button id="btn" type="submit">Get server details</button>
+  </form>
+  <p id="msg"></p>
+
+  <section id="details"></section>
+
+  <h2>Recent requests</h2>
+  <table>
+    <thead><tr><th>Name</th><th>Email</th><th>IP</th><th>When</th></tr></thead>
+    <tbody id="requests"></tbody>
+  </table>
+</main>
+
+<script>
+  const fmtBytes = (b) => {
+    if (b == null) return '—';
+    const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0;
+    while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+    return b.toFixed(1) + ' ' + u[i];
+  };
+  const fmtUptime = (s) => {
+    const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+    return `${d}d ${h}h ${m}m`;
+  };
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const bar = (used, total) => `<div class="bar"><span style="width:${total ? (used / total * 100).toFixed(1) : 0}%"></span></div>`;
+
+  function render(s) {
+    const net = s.network.map(n => `<div>${esc(n.interface)} · ${esc(n.address)} <span class="muted">${esc(n.family)}</span></div>`).join('') || '<div class="muted">None</div>';
+    document.getElementById('details').innerHTML = `
+      <div class="grid">
+        <div class="card"><h3>System</h3>
+          <div><b>${esc(s.hostname)}</b></div>
+          <div>${esc(s.os.name)}</div>
+          <div class="muted">Kernel ${esc(s.os.kernel)} · ${esc(s.os.arch)}</div>
+          <div class="muted">Uptime ${fmtUptime(s.uptimeSeconds)}</div>
+        </div>
+        <div class="card"><h3>CPU</h3>
+          <div>${esc(s.cpu.model)}</div>
+          <div>${s.cpu.cores} cores</div>
+          <div class="muted">Load avg ${s.cpu.loadAverage.join(' / ')}</div>
+        </div>
+        <div class="card"><h3>Memory</h3>
+          <div>${fmtBytes(s.memory.usedBytes)} used of ${fmtBytes(s.memory.totalBytes)}</div>
+          ${bar(s.memory.usedBytes, s.memory.totalBytes)}
+        </div>
+        <div class="card"><h3>Disk (${s.disk ? esc(s.disk.mount) : '/'})</h3>
+          ${s.disk ? `<div>${fmtBytes(s.disk.usedBytes)} used of ${fmtBytes(s.disk.totalBytes)}</div>${bar(s.disk.usedBytes, s.disk.totalBytes)}` : '<div class="muted">Unavailable</div>'}
+        </div>
+        <div class="card"><h3>Network</h3>${net}</div>
+        <div class="card"><h3>Runtime</h3>
+          <div>Node ${esc(s.nodeVersion)}</div>
+          <div class="muted">Collected ${new Date(s.collectedAt).toLocaleString()}</div>
+        </div>
+      </div>`;
+  }
+
+  async function loadRequests() {
+    const res = await fetch('/api/requests');
+    if (!res.ok) return;
+    const rows = await res.json();
+    document.getElementById('requests').innerHTML = rows.map(r =>
+      `<tr><td>${esc(r.name)}</td><td>${esc(r.email)}</td><td>${esc(r.ip_address)}</td><td>${new Date(r.requested_at).toLocaleString()}</td></tr>`
+    ).join('') || '<tr><td colspan="4" class="muted">No requests yet</td></tr>';
+  }
+
+  document.getElementById('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('btn'), msg = document.getElementById('msg');
+    btn.disabled = true; msg.textContent = ''; msg.className = '';
+    try {
+      const res = await fetch('/api/server-details', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: document.getElementById('name').value, email: document.getElementById('email').value }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Request failed');
+      render(data.server);
+      msg.textContent = `Saved request #${data.request.requestId}.`;
+      loadRequests();
+    } catch (err) {
+      msg.textContent = err.message; msg.className = 'error';
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  loadRequests();
+</script>
+</body>
+</html>
